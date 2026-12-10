@@ -1,0 +1,10 @@
+$ docker compose up -d
+ Network lan Creating 
+ Network wan Creating 
+ Network lan failed to create network lan: Error response from daemon: invalid pool request: Pool overlaps with other one on this address space 
+failed to create network lan: Error response from daemon: invalid pool request: Pool overlaps with other one on this address space
+$ docker ps
+CONTAINER ID   IMAGE     COMMAND   CREATED   STATUS    PORTS     NAMES
+$ docker exec pc1 ip -br addr
+$ docker exec pc2 ip -br addr
+$ docker exec inet ip -br addr

@@ -1,0 +1,69 @@
+x-node: &node
+  build: .
+  image: lab4-nat:latest
+  volumes:
+    - ./configs:/configs:ro
+    - ./captures:/captures
+
+services:
+  pc1:
+    <<: *node
+    container_name: pc1
+    hostname: pc1
+    command: ["sleep", "infinity"]
+    privileged: true
+    sysctls:
+      net.ipv4.ip_forward: "0"
+    volumes:
+      - ./configs:/configs:ro
+      - ./captures:/captures
+      - ./configs/isc-dhcp-server:/etc/default/isc-dhcp-server:ro
+    networks:
+      wan:
+        ipv4_address: 172.30.0.2
+        mac_address: "02:42:ac:1e:00:02"
+        interface_name: eth0
+        gw_priority: 100
+      lan:
+        ipv4_address: 10.0.0.1
+        mac_address: "02:42:0a:00:00:01"
+        interface_name: eth1
+  pc2:
+    <<: *node
+    container_name: pc2
+    hostname: pc2
+    command: ["sleep", "infinity"]
+    cap_add: [NET_ADMIN, NET_RAW]
+    networks:
+      lan:
+        ipv4_address: 10.0.0.3
+        mac_address: "02:42:0a:00:00:03"
+        interface_name: eth0
+  inet:
+    <<: *node
+    container_name: inet
+    hostname: inet
+    cap_add: [NET_ADMIN, NET_RAW]
+    command: ["sh", "-c", "ip route del default 2>/dev/null; exec sleep infinity"]
+    networks:
+      wan:
+        ipv4_address: 172.30.0.100
+        mac_address: "02:42:ac:1e:00:64"
+        interface_name: eth0
+
+networks:
+  wan:
+    name: wan
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+          gateway: 172.30.0.1
+  lan:
+    name: lan
+    driver: bridge
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.0.0.0/24
+          gateway: 10.0.0.254

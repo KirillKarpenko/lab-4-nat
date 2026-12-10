@@ -1,0 +1,36 @@
+
+=== DR-04: DHCP не передає клієнту шлюз (немає option routers) ===
+
+=== Крок 1. Налаштування з помилкою і симптом ===
+pc1# diff -u configs/dhcpd.conf /etc/dhcp/dhcpd.conf   (внесена помилка)
+@@ -3,7 +3,6 @@
+ 
+ option subnet-mask 255.255.255.0;
+ option broadcast-address 10.0.0.255;
+-option routers 10.0.0.1;
+ option domain-name-servers 8.8.8.8, 1.1.1.1;
+ option domain-name "mydomain.example";
+ 
+pc2# ping -c3 -W1 172.30.0.100
+ping: connect: Network is unreachable
+pc2# ping -c2 -W1 10.0.0.1
+PING 10.0.0.1 (10.0.0.1) 56(84) bytes of data.
+64 bytes from 10.0.0.1: icmp_seq=1 ttl=64 time=0.053 ms
+64 bytes from 10.0.0.1: icmp_seq=2 ttl=64 time=0.120 ms
+
+--- 10.0.0.1 ping statistics ---
+2 packets transmitted, 2 received, 0% packet loss, time 1017ms
+rtt min/avg/max/mdev = 0.053/0.086/0.120/0.033 ms
+
+=== Крок 2. Діагностика ===
+pc2# route -n
+Kernel IP routing table
+Destination     Gateway         Genmask         Flags Metric Ref    Use Iface
+10.0.0.0        0.0.0.0         255.255.255.0   U     0      0        0 eth0
+pc2# grep -E 'fixed-address|routers|domain-name-servers' /var/lib/dhcp/dhclient.leases
+  fixed-address 10.0.0.10;
+  option domain-name-servers 8.8.8.8,1.1.1.1;
+pc1# iptables -t nat -L POSTROUTING -n -v
+Chain POSTROUTING (policy ACCEPT 0 packets, 0 bytes)
+ pkts bytes target     prot opt in     out     source               destination         
+    0     0 MASQUERADE  0    --  *      eth0    10.0.0.0/24          0.0.0.0/0           

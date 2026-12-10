@@ -1,0 +1,16 @@
+Internet Systems Consortium DHCP Server 4.4.3-P1
+Copyright 2004-2022 Internet Systems Consortium.
+All rights reserved.
+For info, please visit https://www.isc.org/software/dhcp/
+Config file: /etc/dhcp/dhcpd.conf
+Database file: /var/lib/dhcp/dhcpd.leases
+PID file: /var/run/dhcpd.pid
+Wrote 0 leases to leases file.
+Listening on LPF/eth1/02:42:0a:00:00:01/10.0.0.0/24
+Sending on   LPF/eth1/02:42:0a:00:00:01/10.0.0.0/24
+Sending on   Socket/fallback/fallback-net
+Server starting service.
+DHCPDISCOVER from 02:42:0a:00:00:03 via eth1
+DHCPOFFER on 10.0.0.10 to 02:42:0a:00:00:03 via eth1
+DHCPREQUEST for 10.0.0.10 (10.0.0.1) from 02:42:0a:00:00:03 via eth1
+DHCPACK on 10.0.0.10 to 02:42:0a:00:00:03 via eth1

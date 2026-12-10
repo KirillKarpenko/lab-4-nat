@@ -1,0 +1,41 @@
+
+=== DR-05: DHCP передає клієнту неіснуючий DNS-сервер ===
+
+=== Крок 1. Налаштування з помилкою і симптом ===
+pc1# diff -u configs/dhcpd.conf /etc/dhcp/dhcpd.conf   (внесена помилка)
+@@ -4,7 +4,7 @@
+ option subnet-mask 255.255.255.0;
+ option broadcast-address 10.0.0.255;
+ option routers 10.0.0.1;
+-option domain-name-servers 8.8.8.8, 1.1.1.1;
++option domain-name-servers 10.0.0.53;
+ option domain-name "mydomain.example";
+ 
+ subnet 10.0.0.0 netmask 255.255.255.0 {
+pc2# ping -c2 172.30.0.100
+PING 172.30.0.100 (172.30.0.100) 56(84) bytes of data.
+64 bytes from 172.30.0.100: icmp_seq=1 ttl=63 time=0.239 ms
+64 bytes from 172.30.0.100: icmp_seq=2 ttl=63 time=0.116 ms
+
+--- 172.30.0.100 ping statistics ---
+2 packets transmitted, 2 received, 0% packet loss, time 1024ms
+rtt min/avg/max/mdev = 0.116/0.177/0.239/0.061 ms
+pc2# ping -c2 google.com
+ping: google.com: Temporary failure in name resolution
+pc2# nslookup google.com
+;; communications error to 10.0.0.53#53: timed out
+;; no servers could be reached
+
+
+=== Крок 2. Діагностика ===
+pc2# cat /etc/resolv.conf
+nameserver 10.0.0.53
+options timeout:2 attempts:1
+pc2# ping -c2 -W1 10.0.0.53
+PING 10.0.0.53 (10.0.0.53) 56(84) bytes of data.
+
+--- 10.0.0.53 ping statistics ---
+2 packets transmitted, 0 received, 100% packet loss, time 1029ms
+
+pc2# ip neigh show 10.0.0.53
+10.0.0.53 dev eth0 INCOMPLETE 

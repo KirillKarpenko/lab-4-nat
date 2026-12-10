@@ -1,0 +1,29 @@
+
+=== DR-02: немає правила MASQUERADE ===
+
+=== Крок 1. Налаштування з помилкою і симптом ===
+[маршрутизацію ввімкнено, правило NAT не додано]
+pc1# sysctl net.ipv4.ip_forward
+net.ipv4.ip_forward = 1
+pc1# iptables -t nat -L POSTROUTING -n
+Chain POSTROUTING (policy ACCEPT)
+target     prot opt source               destination         
+[tcpdump: pc1 eth1 -> captures/dr02_lan.pcap, pc1 eth0 -> captures/dr02_wan.pcap, inet eth0 -> captures/dr02_inet.pcap]
+pc2# ping -c3 -W1 172.30.0.100
+PING 172.30.0.100 (172.30.0.100) 56(84) bytes of data.
+
+--- 172.30.0.100 ping statistics ---
+3 packets transmitted, 0 received, 100% packet loss, time 2037ms
+
+
+=== Крок 2. Діагностика ===
+pc1# tcpdump -n -r /captures/dr02_wan.pcap icmp
+18:54:45.607104 IP 10.0.0.10 > 172.30.0.100: ICMP echo request, id 29, seq 1, length 64
+18:54:46.619956 IP 10.0.0.10 > 172.30.0.100: ICMP echo request, id 29, seq 2, length 64
+18:54:47.644024 IP 10.0.0.10 > 172.30.0.100: ICMP echo request, id 29, seq 3, length 64
+inet# tcpdump -n -r /captures/dr02_inet.pcap icmp
+18:54:45.607107 IP 10.0.0.10 > 172.30.0.100: ICMP echo request, id 29, seq 1, length 64
+18:54:46.619961 IP 10.0.0.10 > 172.30.0.100: ICMP echo request, id 29, seq 2, length 64
+18:54:47.644028 IP 10.0.0.10 > 172.30.0.100: ICMP echo request, id 29, seq 3, length 64
+inet# ip route get 10.0.0.10
+RTNETLINK answers: Network is unreachable

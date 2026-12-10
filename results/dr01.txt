@@ -1,0 +1,32 @@
+
+=== DR-01: не ввімкнено маршрутизацію (net.ipv4.ip_forward = 0) ===
+
+=== Крок 1. Налаштування з помилкою і симптом ===
+[правило MASQUERADE додано, але sysctl -w net.ipv4.ip_forward=1 не виконано]
+pc1# iptables -t nat -L POSTROUTING -n
+Chain POSTROUTING (policy ACCEPT)
+target     prot opt source               destination         
+MASQUERADE  0    --  10.0.0.0/24          0.0.0.0/0           
+[tcpdump: pc1 eth1 -> captures/dr01_lan.pcap, pc1 eth0 -> captures/dr01_wan.pcap, inet eth0 -> captures/dr01_inet.pcap]
+pc2# ping -c3 -W1 172.30.0.100
+PING 172.30.0.100 (172.30.0.100) 56(84) bytes of data.
+
+--- 172.30.0.100 ping statistics ---
+3 packets transmitted, 0 received, 100% packet loss, time 2043ms
+
+
+=== Крок 2. Діагностика ===
+pc1# tcpdump -n -r /captures/dr01_lan.pcap icmp
+18:54:33.531935 IP 10.0.0.1 > 10.0.0.10: ICMP echo request, id 62276, seq 0, length 28
+18:54:33.531962 IP 10.0.0.10 > 10.0.0.1: ICMP echo reply, id 62276, seq 0, length 28
+18:54:33.537413 IP 10.0.0.10 > 172.30.0.100: ICMP echo request, id 29, seq 1, length 64
+18:54:34.556014 IP 10.0.0.10 > 172.30.0.100: ICMP echo request, id 29, seq 2, length 64
+18:54:35.579975 IP 10.0.0.10 > 172.30.0.100: ICMP echo request, id 29, seq 3, length 64
+pc1# tcpdump -n -r /captures/dr01_wan.pcap icmp
+(жодного пакета)
+pc1# sysctl net.ipv4.ip_forward
+net.ipv4.ip_forward = 0
+pc1# iptables -t nat -L POSTROUTING -n -v
+Chain POSTROUTING (policy ACCEPT 0 packets, 0 bytes)
+ pkts bytes target     prot opt in     out     source               destination         
+    0     0 MASQUERADE  0    --  *      eth0    10.0.0.0/24          0.0.0.0/0           

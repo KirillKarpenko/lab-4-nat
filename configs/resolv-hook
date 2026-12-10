@@ -1,0 +1,8 @@
+make_resolv_conf() {
+  if [ -n "$new_domain_name_servers" ]; then
+    {
+      for ns in $new_domain_name_servers; do echo "nameserver $ns"; done
+      echo "options timeout:2 attempts:1"
+    } > /etc/resolv.conf
+  fi
+}

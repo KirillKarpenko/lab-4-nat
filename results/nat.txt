@@ -1,0 +1,144 @@
+
+=== NAT: налаштування NAT на pc1 за допомогою iptables ===
+
+=== Крок 1. Поточні правила iptables і стан маршрутизації на pc1 ===
+pc1# iptables -L
+Chain INPUT (policy ACCEPT)
+target     prot opt source               destination         
+
+Chain FORWARD (policy ACCEPT)
+target     prot opt source               destination         
+
+Chain OUTPUT (policy ACCEPT)
+target     prot opt source               destination         
+
+pc1# iptables -t nat -L
+Chain PREROUTING (policy ACCEPT)
+target     prot opt source               destination         
+
+Chain INPUT (policy ACCEPT)
+target     prot opt source               destination         
+
+Chain OUTPUT (policy ACCEPT)
+target     prot opt source               destination         
+DOCKER_OUTPUT  all  --  anywhere             127.0.0.11          
+
+Chain POSTROUTING (policy ACCEPT)
+target     prot opt source               destination         
+DOCKER_POSTROUTING  all  --  anywhere             127.0.0.11          
+
+Chain DOCKER_OUTPUT (1 references)
+target     prot opt source               destination         
+DNAT       tcp  --  anywhere             127.0.0.11           tcp dpt:domain to:127.0.0.11:35631
+DNAT       udp  --  anywhere             127.0.0.11           udp dpt:domain to:127.0.0.11:53990
+
+Chain DOCKER_POSTROUTING (1 references)
+target     prot opt source               destination         
+SNAT       tcp  --  127.0.0.11           anywhere             tcp spt:35631 to::53
+SNAT       udp  --  127.0.0.11           anywhere             udp spt:53990 to::53
+
+pc1# sysctl net.ipv4.ip_forward
+net.ipv4.ip_forward = 0
+
+=== Крок 2. Адреса pc2 від DHCP-сервера pc1, перевірка зв'язку до налаштування NAT ===
+[на pc1 запущено dhcpd -4 -cf /etc/dhcp/dhcpd.conf eth1]
+pc2# dhclient -4 -v -1 -cf /configs/dhclient.conf -pf /run/dhclient.pid eth0
+DHCPDISCOVER on eth0 to 255.255.255.255 port 67 interval 2 (xid=0xdb29c452)
+DHCPDISCOVER on eth0 to 255.255.255.255 port 67 interval 4 (xid=0xdb29c452)
+DHCPDISCOVER on eth0 to 255.255.255.255 port 67 interval 9 (xid=0xdb29c452)
+DHCPDISCOVER on eth0 to 255.255.255.255 port 67 interval 6 (xid=0xdb29c452)
+No DHCPOFFERS received.
+No working leases in persistent database - sleeping.
+pc2# route -n
+Kernel IP routing table
+Destination     Gateway         Genmask         Flags Metric Ref    Use Iface
+pc2# ping -c3 -W1 172.30.0.100
+ping: connect: Network is unreachable
+
+=== Крок 3. Налаштування NAT на pc1 ===
+pc1# iptables -t nat -F
+pc1# sysctl -w net.ipv4.ip_forward=1
+net.ipv4.ip_forward = 1
+pc1# iptables -t nat -A POSTROUTING -s 10.0.0.0/24 -o eth0 -j MASQUERADE
+pc1# echo 'net.ipv4.ip_forward=1' >> /etc/sysctl.conf
+pc1# tail -n 1 /etc/sysctl.conf
+net.ipv4.ip_forward=1
+
+pc1# iptables -t nat -L
+Chain PREROUTING (policy ACCEPT)
+target     prot opt source               destination         
+
+Chain INPUT (policy ACCEPT)
+target     prot opt source               destination         
+
+Chain OUTPUT (policy ACCEPT)
+target     prot opt source               destination         
+
+Chain POSTROUTING (policy ACCEPT)
+target     prot opt source               destination         
+MASQUERADE  all  --  10.0.0.0/24          anywhere            
+
+Chain DOCKER_OUTPUT (0 references)
+target     prot opt source               destination         
+
+Chain DOCKER_POSTROUTING (0 references)
+target     prot opt source               destination         
+
+=== Крок 4. Збереження правил і відновлення з файлу ===
+pc1# iptables-save > /etc/iptables.rules
+pc1# grep -A6 '^\*nat' /etc/iptables.rules
+*nat
+:PREROUTING ACCEPT [0:0]
+:INPUT ACCEPT [0:0]
+:OUTPUT ACCEPT [2:134]
+:POSTROUTING ACCEPT [8:548]
+:DOCKER_OUTPUT - [0:0]
+:DOCKER_POSTROUTING - [0:0]
+pc1# iptables -t nat -F
+pc1# iptables -t nat -L POSTROUTING
+Chain POSTROUTING (policy ACCEPT)
+target     prot opt source               destination         
+pc1# iptables-restore < /etc/iptables.rules
+pc1# iptables -t nat -L POSTROUTING
+Chain POSTROUTING (policy ACCEPT)
+target     prot opt source               destination         
+MASQUERADE  all  --  10.0.0.0/24          anywhere            
+
+=== Крок 5. Перевірка NAT: ping з pc2 до вузла inet (172.30.0.100) ===
+[tcpdump: pc1 eth1 -> captures/nat_lan.pcap, pc1 eth0 -> captures/nat_wan.pcap, inet eth0 -> captures/nat_inet.pcap]
+pc2# ping -c4 172.30.0.100
+ping: connect: Network is unreachable
+pc1# tcpdump -n -r /captures/nat_lan.pcap icmp
+(жодного пакета)
+pc1# tcpdump -n -r /captures/nat_wan.pcap icmp
+(жодного пакета)
+inet# tcpdump -n -r /captures/nat_inet.pcap icmp
+(жодного пакета)
+
+=== Крок 6. Таблиця трансляцій conntrack і лічильники правила MASQUERADE ===
+ping: connect: Network is unreachable
+pc1# conntrack -L -p icmp
+conntrack v1.4.8 (conntrack-tools): 0 flow entries have been shown.
+
+pc1# iptables -t nat -L POSTROUTING -n -v
+Chain POSTROUTING (policy ACCEPT 2 packets, 134 bytes)
+ pkts bytes target     prot opt in     out     source               destination         
+    0     0 MASQUERADE  0    --  *      eth0    10.0.0.0/24          0.0.0.0/0           
+
+=== Крок 7. Доступ pc2 до Інтернету через NAT ===
+pc2# cat /etc/resolv.conf
+# Generated by Docker Engine.
+# This file can be edited; Docker Engine will not make further changes once it
+# has been modified.
+
+nameserver 127.0.0.11
+options ndots:0
+
+# Based on host file: '/etc/resolv.conf' (internal resolver)
+# ExtServers: [host(10.255.255.254)]
+# Overrides: []
+# Option ndots from: internal
+pc2# ping -c3 8.8.8.8
+ping: connect: Network is unreachable
+pc2# ping -c3 google.com
+ping: google.com: Temporary failure in name resolution

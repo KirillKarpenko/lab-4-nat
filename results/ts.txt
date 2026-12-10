@@ -1,0 +1,100 @@
+
+=== TS: перевірки траблшутингу NAT з методичних вказівок ===
+[стенд налаштовано: dhcpd на pc1 (eth1), pc2 отримав адресу, ip_forward=1, MASQUERADE -o eth0]
+
+=== Крок 1. NAT-TC-01: локальний зв'язок pc1 і pc2, ARP-запит і відповідь ===
+pc1# ip neigh flush all
+pc2# ip neigh flush all
+[tcpdump: pc1 eth1 -> captures/ts_lan.pcap, pc1 eth0 -> captures/ts_wan.pcap, inet eth0 -> captures/ts_inet.pcap]
+pc1# ping -c2 10.0.0.10
+PING 10.0.0.10 (10.0.0.10) 56(84) bytes of data.
+64 bytes from 10.0.0.10: icmp_seq=1 ttl=64 time=0.108 ms
+64 bytes from 10.0.0.10: icmp_seq=2 ttl=64 time=0.078 ms
+
+--- 10.0.0.10 ping statistics ---
+2 packets transmitted, 2 received, 0% packet loss, time 1016ms
+rtt min/avg/max/mdev = 0.078/0.093/0.108/0.015 ms
+pc2# ping -c2 10.0.0.1
+PING 10.0.0.1 (10.0.0.1) 56(84) bytes of data.
+64 bytes from 10.0.0.1: icmp_seq=1 ttl=64 time=0.048 ms
+64 bytes from 10.0.0.1: icmp_seq=2 ttl=64 time=0.084 ms
+
+--- 10.0.0.1 ping statistics ---
+2 packets transmitted, 2 received, 0% packet loss, time 1021ms
+rtt min/avg/max/mdev = 0.048/0.066/0.084/0.018 ms
+pc1# tcpdump -n -r /captures/ts_lan.pcap arp
+18:54:13.284055 ARP, Request who-has 10.0.0.10 tell 10.0.0.1, length 28
+18:54:13.284099 ARP, Reply 10.0.0.10 is-at 02:42:0a:00:00:03, length 28
+
+=== Крок 2. NAT-TC-02, NAT-TC-03: доступ pc1 до мережі wan, таблиці маршрутизації ===
+pc1# ping -c2 172.30.0.100
+PING 172.30.0.100 (172.30.0.100) 56(84) bytes of data.
+64 bytes from 172.30.0.100: icmp_seq=1 ttl=64 time=0.127 ms
+64 bytes from 172.30.0.100: icmp_seq=2 ttl=64 time=0.091 ms
+
+--- 172.30.0.100 ping statistics ---
+2 packets transmitted, 2 received, 0% packet loss, time 1018ms
+rtt min/avg/max/mdev = 0.091/0.109/0.127/0.018 ms
+pc1# route -n
+Kernel IP routing table
+Destination     Gateway         Genmask         Flags Metric Ref    Use Iface
+0.0.0.0         172.30.0.1      0.0.0.0         UG    0      0        0 eth0
+10.0.0.0        0.0.0.0         255.255.255.0   U     0      0        0 eth1
+172.30.0.0      0.0.0.0         255.255.255.0   U     0      0        0 eth0
+pc2# route -n
+Kernel IP routing table
+Destination     Gateway         Genmask         Flags Metric Ref    Use Iface
+0.0.0.0         10.0.0.1        0.0.0.0         UG    0      0        0 eth0
+10.0.0.0        0.0.0.0         255.255.255.0   U     0      0        0 eth0
+
+=== Крок 3. NAT-TC-04..06: DHCP-сервер і правила NAT на pc1 ===
+pc1# grep -v '^$' /etc/dhcp/dhcpd.conf
+default-lease-time 600;
+max-lease-time 7200;
+option subnet-mask 255.255.255.0;
+option broadcast-address 10.0.0.255;
+option routers 10.0.0.1;
+option domain-name-servers 8.8.8.8, 1.1.1.1;
+option domain-name "mydomain.example";
+subnet 10.0.0.0 netmask 255.255.255.0 {
+  range 10.0.0.10 10.0.0.20;
+}
+[у контейнері немає systemd, тому замість systemctl status isc-dhcp-server: pgrep]
+pc1# pgrep -a dhcpd
+12 dhcpd -4 -d -cf /etc/dhcp/dhcpd.conf eth1
+pc2# ping -c2 -q 172.30.0.100
+PING 172.30.0.100 (172.30.0.100) 56(84) bytes of data.
+
+--- 172.30.0.100 ping statistics ---
+2 packets transmitted, 2 received, 0% packet loss, time 1001ms
+rtt min/avg/max/mdev = 0.095/0.102/0.109/0.007 ms
+pc1# iptables -t nat -L POSTROUTING -n -v
+Chain POSTROUTING (policy ACCEPT 2 packets, 168 bytes)
+ pkts bytes target     prot opt in     out     source               destination         
+    1    84 MASQUERADE  0    --  *      eth0    10.0.0.0/24          0.0.0.0/0           
+
+=== Крок 4. NAT-TC-08: повторне отримання адреси клієнтом, DNS-сервери від DHCP ===
+pc2# dhclient -r -pf /run/dhclient.pid eth0 2>/dev/null
+pc2# dhclient -4 -v -1 -cf /configs/dhclient.conf -pf /run/dhclient.pid eth0
+DHCPDISCOVER on eth0 to 255.255.255.255 port 67 interval 2 (xid=0x28fe3274)
+DHCPOFFER of 10.0.0.10 from 10.0.0.1
+DHCPREQUEST for 10.0.0.10 on eth0 to 255.255.255.255 port 67 (xid=0x7432fe28)
+DHCPACK of 10.0.0.10 from 10.0.0.1 (xid=0x28fe3274)
+bound to 10.0.0.10 -- renewal in 264 seconds.
+pc2# cat /etc/resolv.conf
+nameserver 8.8.8.8
+nameserver 1.1.1.1
+options timeout:2 attempts:1
+
+=== Крок 5. NAT-TC-07: зв'язок pc2 з DNS-сервером та Інтернетом ===
+pc2# ping -c3 8.8.8.8
+PING 8.8.8.8 (8.8.8.8) 56(84) bytes of data.
+64 bytes from 8.8.8.8: icmp_seq=1 ttl=63 time=0.126 ms
+64 bytes from 8.8.8.8: icmp_seq=2 ttl=63 time=0.098 ms
+64 bytes from 8.8.8.8: icmp_seq=3 ttl=63 time=0.103 ms
+
+--- 8.8.8.8 ping statistics ---
+3 packets transmitted, 3 received, 0% packet loss, time 2051ms
+rtt min/avg/max/mdev = 0.098/0.109/0.126/0.012 ms
+pc2# ping -c3 google.com
+ping: google.com: Temporary failure in name resolution
